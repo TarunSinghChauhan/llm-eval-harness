@@ -2,7 +2,7 @@ import uuid
 import math
 from fastapi import APIRouter, BackgroundTasks, HTTPException
 from fastapi.responses import JSONResponse
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 from pathlib import Path
 import json
 
@@ -36,7 +36,8 @@ class RunEvalRequest(BaseModel):
     dataset_version: str = "v1"
     include_judge: bool = True
     include_adversarial: bool = True
-    baseline_run_id: str | None = None
+    # Used to build a file name under results/, so only plain run ids are accepted.
+    baseline_run_id: str | None = Field(default=None, pattern=r"^[A-Za-z0-9_-]{1,64}$")
 
 
 async def _run_eval_task(run_id: str, request: RunEvalRequest):
@@ -87,8 +88,13 @@ async def get_run_status(run_id: str):
 async def get_run_results(run_id: str):
     if run_id not in _run_status:
         raise HTTPException(status_code=404, detail="Run not found")
-    if _run_status[run_id] != "completed":
-        raise HTTPException(status_code=202, detail=f"Run status: {_run_status[run_id]}")
+    status = _run_status[run_id]
+    if status.startswith("failed"):
+        # 202 means "still working"; a failed run never finishes, so clients polling for the
+        # result would wait forever.
+        raise HTTPException(status_code=500, detail=f"Run status: {status}")
+    if status != "completed":
+        raise HTTPException(status_code=202, detail=f"Run status: {status}")
 
     if run_id in _run_results:
         return JSONResponse(content=clean_nans(_run_results[run_id]))
