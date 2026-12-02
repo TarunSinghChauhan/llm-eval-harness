@@ -24,13 +24,14 @@ class RegressionAlert:
     model: str
     metric: str
     baseline_value: float
-    current_value: float
-    delta: float
+    current_value: float | None  # None when the metric was not produced in this run
+    delta: float | None
     threshold: float
     severity: str  # warning | critical
     run_id: str
     baseline_run_id: str
     detected_at: str
+    kind: str = "regression"  # regression | missing
 
 
 class RegressionDetector:
@@ -91,6 +92,27 @@ class RegressionDetector:
                         severity=severity,
                     )
 
+            # A metric the baseline had and this run did not produce (a model whose calls all failed,
+            # or a scorer that was unavailable) is not "no regression". Since failures stopped being
+            # scored as 0.0, these cases raised no alert at all.
+            for metric, baseline_val in baseline_metrics[model].items():
+                if baseline_val is None or metric in current_metrics[model]:
+                    continue
+                alerts.append(RegressionAlert(
+                    model=model,
+                    metric=metric,
+                    baseline_value=round(baseline_val, 4),
+                    current_value=None,
+                    delta=None,
+                    threshold=self.threshold,
+                    severity="critical",
+                    run_id=run_id,
+                    baseline_run_id=baseline_run_id,
+                    detected_at=datetime.now(timezone.utc).isoformat(),
+                    kind="missing",
+                ))
+                logger.warning("metric_missing_from_run", model=model, metric=metric)
+
         return alerts
 
     async def send_slack_alert(self, alerts: list[RegressionAlert]) -> None:
@@ -105,6 +127,12 @@ class RegressionDetector:
 
         for alert in alerts:
             icon = select_severity_icon(alert.severity)
+            if alert.kind == "missing":
+                lines.append(
+                    f"{icon} `{alert.model}` | `{alert.metric}` | "
+                    f"{alert.baseline_value:.4f} → *missing* (not produced in this run)"
+                )
+                continue
             lines.append(
                 f"{icon} `{alert.model}` | `{alert.metric}` | "
                 f"{alert.baseline_value:.4f} → {alert.current_value:.4f} "

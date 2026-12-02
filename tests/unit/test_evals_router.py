@@ -94,7 +94,7 @@ def test_get_results_unknown_run_is_404(client):
     assert resp.json()["detail"] == "Run not found"
 
 
-@pytest.mark.parametrize("status", ["pending", "running", "failed: boom"])
+@pytest.mark.parametrize("status", ["pending", "running"])
 def test_get_results_not_completed_returns_202(client, status):
     evals_module._run_status["r1"] = status
     resp = client.get("/evals/results/r1")

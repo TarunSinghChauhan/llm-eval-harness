@@ -161,11 +161,26 @@ class EvalOrchestrator:
 
         # ── 6. Regression detection ───────────────────────────────────────────
         regression_alerts = []
+        regression_check = "not_requested"
         if baseline_run_id:
             baseline_path = results_dir / f"{baseline_run_id}_metrics.json"
-            if baseline_path.exists():
-                with open(baseline_path) as f:
-                    baseline_data = json.load(f)
+            baseline_data = None
+            if not baseline_path.exists():
+                regression_check = "baseline_not_found"
+            else:
+                try:
+                    with open(baseline_path) as f:
+                        baseline_data = json.load(f)
+                except (OSError, ValueError):
+                    regression_check = "baseline_unreadable"
+            if baseline_data is None:
+                # Used to be silent: "regressions": [] then read as "checked, none found".
+                logger.warning(
+                    "regression_check_skipped", reason=regression_check,
+                    baseline_run_id=baseline_run_id, path=str(baseline_path),
+                )
+            else:
+                regression_check = "done"
                 current_means = {
                     model: {k: v.mean for k, v in metrics.items()}
                     for model, metrics in metrics_by_model.items()
@@ -220,12 +235,14 @@ class EvalOrchestrator:
             "judge_kappa_n": kappa_n_by_model,  # items both judges scored, per model
             "unavailable_metrics": unavailable_by_model,  # e.g. {"model": ["bert_score"]}
             "adversarial": adversarial_by_model,
+            "regression_check": regression_check,  # not_requested | done | baseline_not_found | baseline_unreadable
             "regressions": [
                 {
                     "model": a.model,
                     "metric": a.metric,
                     "delta": a.delta,
                     "severity": a.severity,
+                    "kind": getattr(a, "kind", "regression"),
                 }
                 for a in regression_alerts
             ],
