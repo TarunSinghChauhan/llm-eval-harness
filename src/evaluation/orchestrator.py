@@ -1,5 +1,6 @@
 import asyncio
 import json
+import math
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -13,6 +14,31 @@ from src.monitoring.tracker import EvalTracker
 from src.core.logging import get_logger
 
 logger = get_logger(__name__)
+
+
+def _baseline_means(data) -> dict[str, dict[str, float]] | None:
+    """
+    {model: {metric: mean}} from a parsed baseline file, or None when the file is valid JSON
+    but not a usable metrics file (a list, no "metrics" object, or no usable mean anywhere).
+
+    The file is only checked for being parseable. Any other shape used to raise
+    AttributeError/KeyError/TypeError at the end of the run, after every model had been
+    called and scored, and the whole run failed. Individual entries that are malformed or
+    not a finite number (a NaN mean is written by json.dump and would compare as neither
+    better nor worse) are skipped instead of being compared.
+    """
+    if not isinstance(data, dict) or not isinstance(data.get("metrics"), dict):
+        return None
+    means: dict[str, dict[str, float]] = {}
+    for model, metrics in data["metrics"].items():
+        if not isinstance(metrics, dict):
+            continue
+        for name, stats in metrics.items():
+            mean = stats.get("mean") if isinstance(stats, dict) else None
+            if isinstance(mean, bool) or not isinstance(mean, (int, float)) or not math.isfinite(mean):
+                continue
+            means.setdefault(model, {})[name] = float(mean)
+    return means or None
 
 
 class EvalOrchestrator:
@@ -185,13 +211,19 @@ class EvalOrchestrator:
                     model: {k: v.mean for k, v in metrics.items()}
                     for model, metrics in metrics_by_model.items()
                 }
-                baseline_means = {
-                    model: {k: v["mean"] for k, v in metrics.items()}
-                    for model, metrics in baseline_data.get("metrics", {}).items()
-                }
-                regression_alerts = self.detector.detect(current_means, baseline_means, run_id, baseline_run_id)
-                if regression_alerts:
-                    await self.detector.send_slack_alert(regression_alerts)
+                baseline_means = _baseline_means(baseline_data)
+                if baseline_means is None:
+                    regression_check = "baseline_unreadable"
+                    logger.warning(
+                        "regression_check_skipped", reason=regression_check,
+                        baseline_run_id=baseline_run_id, path=str(baseline_path),
+                    )
+                else:
+                    regression_alerts = self.detector.detect(
+                        current_means, baseline_means, run_id, baseline_run_id
+                    )
+                    if regression_alerts:
+                        await self.detector.send_slack_alert(regression_alerts)
 
         # ── 7. Log to MLflow ──────────────────────────────────────────────────
         adv_summary = select_primary_adversarial_summary(adversarial_by_model, models)
