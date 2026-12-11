@@ -67,7 +67,11 @@ class EvalTracker:
                 json.dump({
                     "metrics": {
                         model: {
-                            k: {"mean": v.mean, "std": v.std, "ci_lower": v.ci_lower, "ci_upper": v.ci_upper}
+                            k: {
+                                "mean": v.mean, "std": v.std,
+                                "ci_lower": v.ci_lower, "ci_upper": v.ci_upper,
+                                **({"n_samples": v.n_samples} if hasattr(v, "n_samples") else {}),
+                            }
                             for k, v in metrics.items()
                         }
                         for model, metrics in metrics_by_model.items()

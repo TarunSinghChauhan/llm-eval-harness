@@ -41,6 +41,18 @@ def _baseline_means(data) -> dict[str, dict[str, float]] | None:
     return means or None
 
 
+def _baseline_counts(data) -> dict[str, dict[str, int]]:
+    """{model: {metric: n_samples}} where the baseline file recorded it (older files did not)."""
+    counts: dict[str, dict[str, int]] = {}
+    metrics = data.get("metrics") if isinstance(data, dict) else None
+    for model, per_metric in (metrics.items() if isinstance(metrics, dict) else []):
+        for name, stats in (per_metric.items() if isinstance(per_metric, dict) else []):
+            n = stats.get("n_samples") if isinstance(stats, dict) else None
+            if isinstance(n, int) and not isinstance(n, bool):
+                counts.setdefault(model, {})[name] = n
+    return counts
+
+
 class EvalOrchestrator:
     """
     Orchestrates a full evaluation run:
@@ -220,7 +232,12 @@ class EvalOrchestrator:
                     )
                 else:
                     regression_alerts = self.detector.detect(
-                        current_means, baseline_means, run_id, baseline_run_id
+                        current_means, baseline_means, run_id, baseline_run_id,
+                        current_counts={
+                            model: {k: v.n_samples for k, v in metrics.items()}
+                            for model, metrics in metrics_by_model.items()
+                        },
+                        baseline_counts=_baseline_counts(baseline_data),
                     )
                     if regression_alerts:
                         await self.detector.send_slack_alert(regression_alerts)
@@ -275,6 +292,8 @@ class EvalOrchestrator:
                     "delta": a.delta,
                     "severity": a.severity,
                     "kind": getattr(a, "kind", "regression"),
+                    # only when known: how many prompts each side's mean is over
+                    **{k: getattr(a, k) for k in ("current_n", "baseline_n") if getattr(a, k, None) is not None},
                 }
                 for a in regression_alerts
             ],

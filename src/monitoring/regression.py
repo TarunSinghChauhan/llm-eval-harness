@@ -32,6 +32,22 @@ class RegressionAlert:
     baseline_run_id: str
     detected_at: str
     kind: str = "regression"  # regression | missing
+    # How many samples each side's mean is over. A run where some model calls failed averages
+    # fewer prompts than the baseline did; without these the alert reads as like for like.
+    current_n: int | None = None
+    baseline_n: int | None = None
+
+
+def _n(counts, model: str, metric: str) -> int | None:
+    value = ((counts or {}).get(model) or {}).get(metric)
+    return value if isinstance(value, int) and not isinstance(value, bool) else None
+
+
+def coverage_note(alert: "RegressionAlert") -> str:
+    """' (n=40 vs baseline n=50)' when the two means are over different numbers of samples."""
+    if alert.current_n is None or alert.baseline_n is None or alert.current_n == alert.baseline_n:
+        return ""
+    return f" (n={alert.current_n} vs baseline n={alert.baseline_n})"
 
 
 class RegressionDetector:
@@ -50,10 +66,14 @@ class RegressionDetector:
         baseline_metrics: dict[str, dict[str, float]],
         run_id: str,
         baseline_run_id: str,
+        current_counts: dict[str, dict[str, int]] | None = None,
+        baseline_counts: dict[str, dict[str, int]] | None = None,
     ) -> list[RegressionAlert]:
         """
         current_metrics:  {model: {metric: mean_value}}
         baseline_metrics: {model: {metric: mean_value}}
+        current_counts / baseline_counts: optional {model: {metric: n_samples}}, recorded on
+        the alerts so a comparison of means over different numbers of prompts is visible.
         """
         alerts = []
 
@@ -82,6 +102,8 @@ class RegressionDetector:
                         run_id=run_id,
                         baseline_run_id=baseline_run_id,
                         detected_at=datetime.now(timezone.utc).isoformat(),
+                        current_n=_n(current_counts, model, metric),
+                        baseline_n=_n(baseline_counts, model, metric),
                     )
                     alerts.append(alert)
                     logger.warning(
@@ -110,6 +132,7 @@ class RegressionDetector:
                     baseline_run_id=baseline_run_id,
                     detected_at=datetime.now(timezone.utc).isoformat(),
                     kind="missing",
+                    baseline_n=_n(baseline_counts, model, metric),
                 ))
                 logger.warning("metric_missing_from_run", model=model, metric=metric)
 
@@ -136,7 +159,7 @@ class RegressionDetector:
             lines.append(
                 f"{icon} `{alert.model}` | `{alert.metric}` | "
                 f"{alert.baseline_value:.4f} → {alert.current_value:.4f} "
-                f"(Δ {alert.delta:+.4f})"
+                f"(Δ {alert.delta:+.4f}){coverage_note(alert)}"
             )
 
         lines.append(f"\n_Run ID: {alerts[0].run_id}_")
