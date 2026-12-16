@@ -1,11 +1,13 @@
 import uuid
 import math
+from typing import Annotated
 from fastapi import APIRouter, BackgroundTasks, HTTPException
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field
 from pathlib import Path
 import json
 
+from src.evaluation.dataset_registry import SAFE_NAME
 from src.evaluation.orchestrator import EvalOrchestrator
 from src.core.logging import get_logger
 
@@ -29,11 +31,18 @@ def clean_nans(obj):
     return obj
 
 
+MAX_MODELS_PER_RUN = 10
+
+
 class RunEvalRequest(BaseModel):
-    run_name: str = "eval-run"
-    models: list[str] = ["gpt-4o-mini", "claude-3-haiku-20240307"]
-    dataset_name: str = "mmlu_sample"
-    dataset_version: str = "v1"
+    run_name: str = Field(default="eval-run", max_length=100)
+    # Every model is called for every prompt, so the list and each entry are bounded.
+    models: list[Annotated[str, Field(min_length=1, max_length=100)]] = Field(
+        default=["gpt-4o-mini", "claude-3-haiku-20240307"], max_length=MAX_MODELS_PER_RUN
+    )
+    # Used to build a file name under datasets/, so only plain names are accepted.
+    dataset_name: str = Field(default="mmlu_sample", pattern=SAFE_NAME.pattern)
+    dataset_version: str = Field(default="v1", pattern=SAFE_NAME.pattern)
     include_judge: bool = True
     include_adversarial: bool = True
     # Used to build a file name under results/, so only plain run ids are accepted.

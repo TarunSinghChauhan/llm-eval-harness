@@ -1,5 +1,6 @@
 import hashlib
 import json
+import re
 from pathlib import Path
 from typing import Any
 
@@ -16,6 +17,21 @@ DATASETS_DIR = Path(__file__).parent.parent.parent / "datasets"
 DATASETS_DIR.mkdir(exist_ok=True)
 
 
+# Dataset names and versions become part of a file name under datasets/. Only plain names are
+# accepted: a "/" or ".." in them used to reach JSON files outside the datasets directory.
+SAFE_NAME = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.-]{0,63}$")
+
+
+def _dataset_path(name: str, version: str) -> Path:
+    if not (isinstance(name, str) and isinstance(version, str)
+            and SAFE_NAME.match(name) and SAFE_NAME.match(version)):
+        raise ValueError(
+            "dataset name and version may only contain letters, digits, '_', '.' and '-' "
+            "(up to 64 characters, starting with a letter or digit)"
+        )
+    return DATASETS_DIR / f"{name}_{version}.json"
+
+
 class DatasetRegistry:
     """
     Versioned dataset registry.
@@ -23,7 +39,7 @@ class DatasetRegistry:
     """
 
     def load(self, name: str, version: str = "v1") -> dict[str, Any]:
-        path = DATASETS_DIR / f"{name}_{version}.json"
+        path = _dataset_path(name, version)
         if not path.exists():
             # Auto-generate built-in datasets
             if name == "mmlu_sample":
@@ -43,7 +59,7 @@ class DatasetRegistry:
     def _save(self, name: str, version: str, data: dict) -> dict:
         data["version"] = version
         data["hash"] = compute_prompts_hash(data["prompts"])
-        path = DATASETS_DIR / f"{name}_{version}.json"
+        path = _dataset_path(name, version)
         with open(path, "w") as f:
             json.dump(data, f, indent=2)
         logger.info("dataset_saved", name=name, version=version, hash=data["hash"])
