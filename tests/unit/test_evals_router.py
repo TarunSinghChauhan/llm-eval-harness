@@ -223,6 +223,7 @@ def test_run_eval_task_failure_records_status_and_still_closes():
         # Must swallow the exception rather than propagate it to the background runner
         asyncio.run(evals_module._run_eval_task("run2", RunEvalRequest()))
 
-    assert evals_module._run_status["run2"] == "failed: boom"
+    assert evals_module._run_status["run2"] == evals_module.FAILED_STATUS
+    assert "boom" not in evals_module._run_status["run2"]
     assert "run2" not in evals_module._run_results
     orch.close.assert_awaited_once()

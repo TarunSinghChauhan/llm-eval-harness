@@ -1,3 +1,4 @@
+import os
 import uuid
 import math
 from typing import Annotated
@@ -16,6 +17,53 @@ logger = get_logger(__name__)
 
 _run_status: dict[str, str] = {}
 _run_results: dict[str, dict] = {}
+
+# /evals/run is public and every run calls each chosen model for every prompt (plus the judge and
+# the adversarial suite), so it spends real API credit and time. Nothing limited how many runs
+# could be started at once, and finished runs, with every prompt's output, stayed in memory forever.
+MAX_ACTIVE_RUNS = int(os.getenv("MAX_ACTIVE_RUNS", "2"))
+MAX_STORED_RUNS = int(os.getenv("MAX_STORED_RUNS", "100"))
+
+# What a client sees when a run fails. The exception text stays in the server log: it comes from
+# the model providers, the HTTP client or our own code and can carry request URLs, headers or file
+# paths, and /evals/status, /evals/results and /evals/runs are public.
+FAILED_STATUS = "failed: the run could not be completed; details are in the server log"
+
+
+def _is_finished(status: str) -> bool:
+    return status == "completed" or status.startswith("failed")
+
+
+def _active_runs() -> int:
+    return sum(1 for status in _run_status.values() if not _is_finished(status))
+
+
+def _evict_finished_runs() -> None:
+    """Drop the oldest finished runs once more than MAX_STORED_RUNS are held.
+
+    Pending and running runs are never evicted, so a client polling an active run cannot have it
+    disappear. Dicts keep insertion order, so the first entries are the oldest.
+    """
+    for run_id in list(_run_status):
+        if len(_run_status) <= MAX_STORED_RUNS:
+            break
+        if _is_finished(_run_status[run_id]):
+            del _run_status[run_id]
+            _run_results.pop(run_id, None)
+
+
+def _new_run() -> str:
+    """Reserve a pending run id, or refuse with 429 when too many runs are in progress."""
+    if _active_runs() >= MAX_ACTIVE_RUNS:
+        raise HTTPException(
+            status_code=429,
+            detail="Too many evaluation runs are in progress. Please try again in a few minutes.",
+            headers={"Retry-After": "30"},
+        )
+    run_id = str(uuid.uuid4())[:8]
+    _run_status[run_id] = "pending"
+    _evict_finished_runs()
+    return run_id
 
 
 def clean_nans(obj):
@@ -69,15 +117,14 @@ async def _run_eval_task(run_id: str, request: RunEvalRequest):
         import traceback
         error_detail = traceback.format_exc()
         logger.error("eval_run_failed", run_id=run_id, error=str(e), traceback=error_detail)
-        _run_status[run_id] = f"failed: {str(e)}"
+        _run_status[run_id] = FAILED_STATUS
     finally:
         await orchestrator.close()
 
 
 @router.post("/run")
 async def trigger_eval(request: RunEvalRequest, background_tasks: BackgroundTasks):
-    run_id = str(uuid.uuid4())[:8]
-    _run_status[run_id] = "pending"
+    run_id = _new_run()
     background_tasks.add_task(_run_eval_task, run_id, request)
     return {
         "run_id": run_id,
