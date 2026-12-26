@@ -85,6 +85,7 @@ class LLMJudge:
         self.client = openai.AsyncOpenAI(
             api_key=settings.openrouter_api_key,
             base_url="https://openrouter.ai/api/v1",
+            timeout=settings.llm_timeout_seconds,
         )
 
     def _build_eval_prompt(self, question: str, reference: str, response: str) -> str:

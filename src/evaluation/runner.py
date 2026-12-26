@@ -59,6 +59,7 @@ class ModelRunner:
         self.client = openai.AsyncOpenAI(
             api_key=settings.openrouter_api_key,
             base_url=OPENROUTER_BASE_URL,
+            timeout=settings.llm_timeout_seconds,
         )
         self._redis: aioredis.Redis | None = None
 
