@@ -1,4 +1,5 @@
 from functools import lru_cache
+from pydantic import Field
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -33,6 +34,10 @@ class Settings(BaseSettings):
     eval_batch_size: int = 10
     eval_max_concurrent: int = 5
     bootstrap_iterations: int = 1000
+    # Seconds one LLM request may take before it is abandoned. The openai SDK's own default
+    # is 600, so a provider that accepted a connection and went quiet held a run for
+    # minutes per call (and the retries multiplied that).
+    llm_timeout_seconds: float = Field(default=60.0, gt=0)
     regression_threshold: float = 0.02
     slack_webhook_url: str = ""
 
