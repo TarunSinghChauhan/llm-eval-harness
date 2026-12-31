@@ -154,6 +154,7 @@ class EvalOrchestrator:
         judge_results_by_model = {}
         kappa_by_model = {}
         kappa_n_by_model = {}
+        judge_coverage_by_model = {}
         if include_judge:
             for model, responses in model_responses.items():
                 resp_map = {r.prompt_id: r for r in responses}
@@ -169,6 +170,25 @@ class EvalOrchestrator:
                 ]
                 judge_results = await self.judge.judge_batch(items)
                 judge_results_by_model[model] = judge_results
+
+                # How much of the run the judges really covered. Without this a model whose judge
+                # calls mostly failed showed a kappa over a handful of items (or no kappa at all,
+                # which looked the same as "judge not requested").
+                n_both = sum(
+                    1 for r in judge_results if r.gpt_score is not None and r.claude_score is not None
+                )
+                n_one = sum(
+                    1 for r in judge_results if (r.gpt_score is None) != (r.claude_score is None)
+                )
+                judge_coverage_by_model[model] = {
+                    "n_items": len(items),
+                    "both_judges": n_both,
+                    "one_judge": n_one,
+                    # includes items whose judging raised and so produced no result at all
+                    "no_judge": len(items) - n_both - n_one,
+                }
+                if n_both < len(items):
+                    logger.warning("judge_incomplete", model=model, **judge_coverage_by_model[model])
 
                 # Kappa compares the two judges on the SAME items, so keep only items
                 # that both judges scored. Filtering each judge's list on its own would
@@ -282,6 +302,8 @@ class EvalOrchestrator:
             },
             "judge_kappa": kappa_by_model,
             "judge_kappa_n": kappa_n_by_model,  # items both judges scored, per model
+            # per model: n_items, both_judges, one_judge, no_judge (empty when the judge was not run)
+            "judge_coverage": judge_coverage_by_model,
             "unavailable_metrics": unavailable_by_model,  # e.g. {"model": ["bert_score"]}
             "adversarial": adversarial_by_model,
             "regression_check": regression_check,  # not_requested | done | baseline_not_found | baseline_unreadable
