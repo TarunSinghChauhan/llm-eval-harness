@@ -103,7 +103,7 @@ async def test_judge_single_handles_one_judge_failing():
     assert result.gpt_score == 8.0
     assert result.claude_score is None
     assert result.ensemble_score == 8.0
-    assert result.agreement == 0.0
+    assert result.agreement is None
     assert result.reasoning == "gpt reasoning"
 
 
@@ -117,8 +117,8 @@ async def test_judge_single_handles_both_judges_failing():
 
     assert result.gpt_score is None
     assert result.claude_score is None
-    assert result.ensemble_score == 0.0
-    assert result.agreement == 0.0
+    assert result.ensemble_score is None
+    assert result.agreement is None
     assert result.reasoning == ""
 
 

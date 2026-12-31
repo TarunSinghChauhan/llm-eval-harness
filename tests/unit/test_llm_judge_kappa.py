@@ -75,11 +75,11 @@ async def test_judge_single_uses_only_available_score_when_one_fails(monkeypatch
 
     assert result.ensemble_score == 9.0
     assert result.claude_score is None
-    assert result.agreement == 0.0
+    assert result.agreement is None  # one judge cannot agree with itself
 
 
 @pytest.mark.asyncio
-async def test_judge_single_returns_zero_score_when_both_fail(monkeypatch):
+async def test_judge_single_returns_no_score_when_both_fail(monkeypatch):
     judge = LLMJudge.__new__(LLMJudge)
 
     async def fake_openai(*args, **kwargs):
@@ -93,7 +93,7 @@ async def test_judge_single_returns_zero_score_when_both_fail(monkeypatch):
 
     result = await judge.judge_single("p1", "gpt-4o-mini", "Q", "ref", "resp")
 
-    assert result.ensemble_score == 0.0
+    assert result.ensemble_score is None  # not 0.0: no judge said the answer was wrong
     assert result.gpt_score is None
     assert result.claude_score is None
 

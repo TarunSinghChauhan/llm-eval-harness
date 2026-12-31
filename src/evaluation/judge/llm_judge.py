@@ -70,8 +70,8 @@ class EnsembleJudgeResult:
     model_judged: str
     gpt_score: float | None
     claude_score: float | None
-    ensemble_score: float
-    agreement: float
+    ensemble_score: float | None  # None when neither judge produced a score
+    agreement: float | None  # None unless both judges produced a score
     reasoning: str
 
 
@@ -189,11 +189,14 @@ Score the model response."""
             claude_score = claude_result.score
             scores.append(claude_score)
 
-        ensemble_score = float(np.mean(scores)) if scores else 0.0
+        # No judge answered is "no score", not a score of 0 ("completely incorrect"); one judge
+        # alone cannot agree or disagree with anyone, so that is "no agreement figure", not 0.0
+        # (which reads as "the judges disagreed completely").
+        ensemble_score = float(np.mean(scores)) if scores else None
         agreement = (
             1.0 - abs(gpt_score - claude_score) / 10.0
             if (gpt_score is not None and claude_score is not None)
-            else 0.0
+            else None
         )
 
         reasoning = " | ".join(filter(None, [
@@ -206,8 +209,8 @@ Score the model response."""
             model_judged=model_judged,
             gpt_score=gpt_score,
             claude_score=claude_score,
-            ensemble_score=round(ensemble_score, 2),
-            agreement=round(agreement, 4),
+            ensemble_score=None if ensemble_score is None else round(ensemble_score, 2),
+            agreement=None if agreement is None else round(agreement, 4),
             reasoning=reasoning,
         )
 
